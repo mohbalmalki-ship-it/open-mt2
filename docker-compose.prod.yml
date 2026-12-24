@@ -64,7 +64,8 @@ services:
       timeout: 3s
       retries: 20
 
-  # One-shot: creates the schema on an empty database, does nothing afterwards.
+  # One-shot: creates the schema on an empty database; on an existing one it
+  # applies the non-destructive upgrades and keeps every row.
   migrate:
     image: ${IMAGE:?set IMAGE}
     restart: "no"
