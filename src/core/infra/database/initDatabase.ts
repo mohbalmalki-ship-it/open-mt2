@@ -1,8 +1,10 @@
 import DatabaseManager from '@/core/infra/database/DatabaseManager';
+import { ensureWebUser, runSchemaUpgrades, Query } from '@/core/infra/database/schemaUpgrades';
 import { RowDataPacket } from 'mysql2';
 
 /**
- * Creates the schema on an empty database, and does nothing otherwise.
+ * Creates the schema on an empty database; on an existing one, applies the
+ * non-destructive upgrades in schemaUpgrades.ts and keeps every row.
  *
  * `npm run migrate` drops and recreates both databases, which is right for a
  * development box and wrong for a server with players. This entry point is
@@ -51,11 +53,29 @@ async function isInitialized(): Promise<boolean> {
     return Number(rows[0].count) > 0;
 }
 
+function query(): Query {
+    const connection = databaseManager.getConnection();
+    return connection.query.bind(connection) as Query;
+}
+
+/** Creates the sign-up page's restricted user when WEB_DB_PASSWORD is set. */
+async function setUpWebUser() {
+    const password = process.env.WEB_DB_PASSWORD;
+    if (!password) return;
+    if (password.length < 16) {
+        throw new Error('WEB_DB_PASSWORD must be at least 16 characters');
+    }
+    await ensureWebUser(query(), logger, password);
+}
+
 async function main() {
     await waitForDatabase();
 
     if (await isInitialized()) {
-        logger.info('[initDatabase] schema already present, nothing to do');
+        logger.info('[initDatabase] schema already present, checking for upgrades');
+        await runSchemaUpgrades(query(), logger);
+        await setUpWebUser();
+        logger.info('[initDatabase] done');
         return;
     }
 
@@ -65,6 +85,7 @@ async function main() {
 
     logger.info('[initDatabase] empty database, creating the schema');
     await databaseManager.executeScripts();
+    await setUpWebUser();
     logger.info('[initDatabase] done');
 }
 

@@ -1,7 +1,8 @@
 # Production stack: prebuilt image, no source build on the server.
 #
-# Only the auth and game ports are published. MySQL and Redis stay on the
-# internal network, so they are never reachable from the internet.
+# Published: auth and game ports, and 80/443 for the sign-up page (Caddy,
+# automatic HTTPS). MySQL, Redis and the web app itself stay on the internal
+# network, so they are never reachable from the internet.
 #
 # Required environment (put it in a .env next to this file, or in your
 # host's compose environment settings — never commit real values):
@@ -11,8 +12,13 @@
 #   DB_ROOT_PASSWORD      MySQL root password (long and random)
 #   SEED_ADMIN_PASSWORD   password of the first GM account `admin`
 #                         (used once, when the database is created)
+#   WEB_DB_PASSWORD       password of the sign-up page's restricted MySQL user
+#                         (16+ characters; can only read and add accounts)
+#   SITE_HOST             hostname of the sign-up page; must resolve to this
+#                         server, e.g. srvNNNN.hstgr.cloud or play.example.com
 #
-# Optional: AUTH_SERVER_PORT (11002), GAME_SERVER_PORT (13001), LOG_LEVEL (info)
+# Optional: AUTH_SERVER_PORT (11002), GAME_SERVER_PORT (13001), LOG_LEVEL (info),
+#           SERVER_NAME (shown on the page), SIGNUP_ACCOUNTS_PER_DAY (5 per IP)
 #
 #   docker compose -f docker-compose.prod.yml up -d
 
@@ -65,6 +71,7 @@ services:
     environment:
       <<: *app-env
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?set SEED_ADMIN_PASSWORD}
+      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:?set WEB_DB_PASSWORD}
     command: ["node", "src/core/infra/database/initDatabase.js"]
     depends_on:
       database:
@@ -111,6 +118,55 @@ services:
         limits:
           memory: 2560M
 
+  # Sign-up page. Not published: only Caddy reaches it.
+  web:
+    image: ${IMAGE:?set IMAGE}
+    restart: always
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: production
+      DB_HOST: database
+      DB_PORT: "3306"
+      DB_USER: web
+      DB_PASSWORD: ${WEB_DB_PASSWORD:?set WEB_DB_PASSWORD}
+      CACHE_HOST: cache
+      CACHE_PORT: "6379"
+      WEB_PORT: "8080"
+      SERVER_NAME: ${SERVER_NAME:-Open MT2}
+      WEB_SECURE_COOKIES: "1"
+      WEB_TRUST_PROXY: "1"
+      SIGNUP_ACCOUNTS_PER_DAY: ${SIGNUP_ACCOUNTS_PER_DAY:-5}
+    command: ["node", "src/web/main.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      cache:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 200M
+
+  # HTTPS in front of the sign-up page; gets and renews the certificate itself.
+  caddy:
+    image: caddy:2
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    command: ["caddy", "reverse-proxy", "--from", "${SITE_HOST:?set SITE_HOST}", "--to", "web:8080"]
+    volumes:
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      - web
+    deploy:
+      resources:
+        limits:
+          memory: 200M
+
 volumes:
   dbdata: {}
   cachedata: {}
+  caddydata: {}
+  caddyconfig: {}
