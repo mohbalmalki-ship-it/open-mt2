@@ -1,8 +1,8 @@
 # Production stack: prebuilt image, no source build on the server.
 #
-# Published: auth and game ports, and 80/443 for the sign-up page (Caddy,
-# automatic HTTPS). MySQL, Redis and the web app itself stay on the internal
-# network, so they are never reachable from the internet.
+# Reachable from outside: auth and game ports, and 80/443 for the sign-up page
+# (Caddy, automatic HTTPS). MySQL and Redis stay on the internal network, and
+# the web app listens on 127.0.0.1 only, so none of them face the internet.
 #
 # Required environment (put it in a .env next to this file, or in your
 # host's compose environment settings — never commit real values):
@@ -119,10 +119,13 @@ services:
         limits:
           memory: 2560M
 
-  # Sign-up page. Not published: only Caddy reaches it.
+  # Sign-up page. Bound to the loopback address only: Caddy reaches it from
+  # the host network, nothing outside the server can.
   web:
     image: ${IMAGE:?set IMAGE}
     restart: always
+    ports:
+      - "127.0.0.1:8080:8080"
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       NODE_ENV: production
@@ -149,13 +152,14 @@ services:
           memory: 200M
 
   # HTTPS in front of the sign-up page; gets and renews the certificate itself.
+  # Host networking, because Docker's published ports can hide the client's
+  # address behind the bridge gateway, and the sign-up limits are per address.
   caddy:
     image: caddy:2
     restart: always
-    ports:
-      - "80:80"
-      - "443:443"
-    command: ["caddy", "reverse-proxy", "--from", "${SITE_HOST:?set SITE_HOST}", "--to", "web:8080"]
+    network_mode: host
+    command:
+      ["caddy", "reverse-proxy", "--from", "${SITE_HOST:?set SITE_HOST}", "--to", "127.0.0.1:8080", "--access-log"]
     volumes:
       - caddydata:/data
       - caddyconfig:/config
