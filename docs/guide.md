@@ -48,3 +48,39 @@ ps: `npm run dev:auth:debug` / `npm run dev:game:debug` run the same servers wit
 login: admin
 password: admin
 ```
+
+## Production deployment (Docker)
+
+`docker-compose.prod.yml` runs a prebuilt image: nothing is compiled on the
+server. The `Publish Docker image` workflow builds it on every push to the
+default branch, after the unit tests pass, and pushes it to
+`ghcr.io/<owner>/<repo>:latest`.
+
+Only the auth and game ports are published; MySQL 8.4 and Redis stay on the
+internal Docker network. A one-shot `migrate` service creates the schema on an
+empty database and does nothing on later starts, so restarts keep player data
+(unlike `npm run migrate`, which drops both databases).
+
+Create a `.env` next to the compose file (never commit it):
+
+```bash
+IMAGE=ghcr.io/<owner>/<repo>:latest
+PUBLIC_IP=<your server's public IPv4>
+DB_ROOT_PASSWORD=<long random value>
+SEED_ADMIN_PASSWORD=<password of the first GM account, admin>
+```
+
+Then:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Open only TCP 11002 (auth) and 13001 (game) in the firewall, plus SSH. In the
+client's `serverinfo.py`, set `SERVER_IP` to the same public IP.
+
+To update, push to the default branch, wait for the workflow, then:
+
+```bash
+docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d
+```

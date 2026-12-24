@@ -10,7 +10,7 @@ services:
       - $CACHE_PORT:$CACHE_PORT
 
   database:
-    image: mysql:5.7
+    image: mysql:8.4
     container_name: database
     restart: always
     env_file:

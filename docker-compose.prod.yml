@@ -1,0 +1,116 @@
+# Production stack: prebuilt image, no source build on the server.
+#
+# Only the auth and game ports are published. MySQL and Redis stay on the
+# internal network, so they are never reachable from the internet.
+#
+# Required environment (put it in a .env next to this file, or in your
+# host's compose environment settings — never commit real values):
+#
+#   IMAGE                 image to run, e.g. ghcr.io/<owner>/<repo>:latest
+#   PUBLIC_IP             the server's public IPv4; the client connects to it
+#   DB_ROOT_PASSWORD      MySQL root password (long and random)
+#   SEED_ADMIN_PASSWORD   password of the first GM account `admin`
+#                         (used once, when the database is created)
+#
+# Optional: AUTH_SERVER_PORT (11002), GAME_SERVER_PORT (13001), LOG_LEVEL (info)
+#
+#   docker compose -f docker-compose.prod.yml up -d
+
+x-app-env: &app-env
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  NODE_ENV: production
+  DB_HOST: database
+  DB_PORT: "3306"
+  DB_USER: root
+  DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD}
+  AUTH_DB_DATABASE_NAME: auth
+  GAME_DB_DATABASE_NAME: game
+  CACHE_HOST: cache
+  CACHE_PORT: "6379"
+
+services:
+  database:
+    image: mysql:8.4
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD}
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  cache:
+    image: redis:7
+    restart: always
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - cachedata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: creates the schema on an empty database, does nothing afterwards.
+  migrate:
+    image: ${IMAGE:?set IMAGE}
+    restart: "no"
+    environment:
+      <<: *app-env
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?set SEED_ADMIN_PASSWORD}
+    command: ["node", "src/core/infra/database/initDatabase.js"]
+    depends_on:
+      database:
+        condition: service_healthy
+
+  auth-server:
+    image: ${IMAGE:?set IMAGE}
+    restart: always
+    ports:
+      - "${AUTH_SERVER_PORT:-11002}:${AUTH_SERVER_PORT:-11002}"
+    environment:
+      <<: *app-env
+      AUTH_SERVER_PORT: ${AUTH_SERVER_PORT:-11002}
+      AUTH_SERVER_ADDRESS: 0.0.0.0
+    command: ["node", "src/auth/main.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      cache:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 300M
+
+  game-server:
+    image: ${IMAGE:?set IMAGE}
+    restart: always
+    ports:
+      - "${GAME_SERVER_PORT:-13001}:${GAME_SERVER_PORT:-13001}"
+    environment:
+      <<: *app-env
+      GAME_SERVER_PORT: ${GAME_SERVER_PORT:-13001}
+      GAME_SERVER_ADDRESS: 0.0.0.0
+      REAL_SERVER_ADDRESS: ${PUBLIC_IP:?set PUBLIC_IP}
+    command: ["node", "--max-old-space-size=2048", "src/game/main.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      cache:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 2560M
+
+volumes:
+  dbdata: {}
+  cachedata: {}

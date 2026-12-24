@@ -33,7 +33,7 @@ export default class ItemRepository implements IItemRepository {
                 item 
             set 
                 ownerId = ?,
-                window = ?,
+                \`window\` = ?,
                 position = ?,
                 count = ?,
                 protoId = ?,
@@ -90,7 +90,7 @@ export default class ItemRepository implements IItemRepository {
             `
         insert into game.item (
             ownerId, 
-            window, 
+            \`window\`, 
             position, 
             count, 
             protoId, 

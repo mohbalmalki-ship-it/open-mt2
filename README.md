@@ -49,8 +49,8 @@ Metin2 are copyrighted by [Webzen](http://webzen.com/ "Webzen").
 | Equip Item    |      |       |   ✅  |
 | Attributes Item System    | X    |       |      |
 | Internal Chat    |      |       | ✅    |
-| Command System    |      | X     |      |
-| GM System    |      | X     |      |
+| Command System    |      |       | ✅    |
+| GM System    |      |       | ✅    |
 | Character Exp System    |      |       | ✅    |
 | Character Stat System    |      |       | ✅    |
 | Character Health System    |      |       |  ✅   |
@@ -86,9 +86,43 @@ Metin2 are copyrighted by [Webzen](http://webzen.com/ "Webzen").
 
 ## Commands
 
-In this implementation we are using custom commands, described bellow:
+In this implementation we are using custom commands, described bellow.
 
-**(for now, any player can execute any command)**
+### Who can run what (GM levels)
+
+Each account has a GM level in `auth.account.gmLevel`, using the original server's levels:
+
+| Level | Name | Can also run |
+|---|---|---|
+| 0 | PLAYER | the commands the client sends during play: `/stat`, `/skillup`, `/restart_here`, `/restart_town`, `/phase_select`, `/logout`, `/quit`, `/setblockmode`, `/close_shop`, `/ride`, `/horse_ride`, `/unmount`, `/horse_name`, `/horse_state`, `/user_horse_ride`, `/user_horse_back`, `/user_horse_feed` |
+| 1 | LOW_WIZARD | `/goto`, `/list`, `/debug` |
+| 2 | WIZARD | `/invoke`, `/polymorph`, `/horse_level`, `/horse_set_stat` |
+| 3 | HIGH_WIZARD | `/item`, `/gold`, `/exp`, `/lvl`, `/clearskill`, `/clearskillgroup` |
+| 4 | GOD | `/priv` |
+| 5 | IMPLEMENTOR | everything, including any command not listed in `CommandPermissions.ts` |
+
+A higher level includes every level below it. The table lives in
+[`src/game/domain/command/CommandPermissions.ts`](src/game/domain/command/CommandPermissions.ts):
+a new command must be added there, or only IMPLEMENTOR can run it. `/help` lists
+only the commands the caller may run, and a refused command gets the same reply as
+an unknown one. Every GM command that runs is logged with the account and message.
+
+The migration seeds `admin` as IMPLEMENTOR, with the password from
+`SEED_ADMIN_PASSWORD` — **set a strong one before exposing the server**. To make
+another account a GM:
+
+```sql
+UPDATE auth.account SET gmLevel = 3 WHERE username = 'someone';
+```
+
+The level is read on every GM command, so a change applies immediately. An
+existing database created before this column needs:
+
+```sql
+ALTER TABLE auth.account ADD COLUMN gmLevel TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER accountStatusId;
+```
+
+### Commands
 
 - **/help**
     - Description: This command shows all the commands and the description of each command as well as an example.

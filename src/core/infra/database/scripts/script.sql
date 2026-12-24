@@ -23,6 +23,7 @@ CREATE TABLE auth.account (
     lastLogin DATETIME NULL,
     deleteCode VARCHAR(255) NOT NULL,
     accountStatusId INT NOT NULL,
+    gmLevel TINYINT UNSIGNED NOT NULL DEFAULT 0,
     createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (accountStatusId) REFERENCES account_status(id) ON DELETE CASCADE
@@ -32,9 +33,9 @@ INSERT INTO auth.account_status (`allowLogin`, `clientStatus`, `description`)
 VALUES (TRUE, 'OK', 'Default Status');
 
 INSERT INTO auth.account (`deleteCode`, `email`, `lastLogin`, `password`,
-`accountStatusId`, `username`)
+`accountStatusId`, `username`, `gmLevel`)
 VALUES ('1234567', 'admin@test.com', NULL,
-'{{SEED_ADMIN_PASSWORD_HASH}}', 1, 'admin');
+'{{SEED_ADMIN_PASSWORD_HASH}}', 1, 'admin', 5);
 
 INSERT INTO auth.account (`deleteCode`, `email`, `lastLogin`, `password`,
 `accountStatusId`, `username`)
@@ -92,7 +93,7 @@ CREATE TABLE game.item (
     ownerId INT UNSIGNED NOT NULL,
     createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    window TINYINT UNSIGNED NOT NULL,
+    `window` TINYINT UNSIGNED NOT NULL,
     position TINYINT UNSIGNED NOT NULL,
     count TINYINT UNSIGNED NOT NULL,
     protoId INT UNSIGNED NOT NULL DEFAULT 0,
