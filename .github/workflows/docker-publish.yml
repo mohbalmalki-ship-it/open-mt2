@@ -2,7 +2,7 @@ name: Publish Docker image
 
 # Builds the production image and pushes it to GitHub Container Registry,
 # only after the unit tests pass. docker-compose.prod.yml runs this image:
-#   ghcr.io/<owner>/<repo>:latest   (default branch)
+#   ghcr.io/<owner>/<repo>:latest   (master or main)
 #   ghcr.io/<owner>/<repo>:sha-<commit>
 
 on:
@@ -54,7 +54,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
             type=sha
 
       - uses: docker/build-push-action@v6
